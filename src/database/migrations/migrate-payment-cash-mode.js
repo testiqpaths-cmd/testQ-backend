@@ -23,11 +23,11 @@ import PlanFeature from "../../modules/subscription/models/PlanFeature.model.js"
 import Payment from "../../modules/subscription/models/Payment.model.js";
 
 async function run() {
-  const uri = env.MONGO_URI.includes("testportal")
-    ? env.MONGO_URI
-    : env.MONGO_URI.replace(/\/?(\?.*)?$/, "/testportal$1");
+  // Use the database named in MONGO_URI; default to "testportal" only when
+  // the URI names none. Never print the URI: it carries the password.
+  const hasDbName = /^mongodb(\+srv)?:\/\/[^/]+\/[^/?]+/.test(env.MONGO_URI);
+  const uri = hasDbName ? env.MONGO_URI : env.MONGO_URI.replace(/\/?(\?.*)?$/, "/testportal$1");
 
-  console.log("Connecting to:", uri);
   await mongoose.connect(uri);
   console.log("Connected to database:", mongoose.connection.name);
 

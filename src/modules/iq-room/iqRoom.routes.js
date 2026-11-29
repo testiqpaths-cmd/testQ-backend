@@ -17,7 +17,10 @@ const router = express.Router();
 router.use(authMiddleware);
 
 router.post("/create", featureMiddleware("IQ_ROOM", true), createIQRoomController);
-router.post("/join", featureMiddleware("IQ_ROOM"), joinIQRoomController);
+// Creating and joining a room each use one IQ_ROOM slot. Joining only checks
+// the feature is enabled here; the slot is taken in joinIQRoomService for a
+// first-time join, so re-entering a room works after the limit is used.
+router.post("/join", featureMiddleware("IQ_ROOM", false, { enforceLimit: false }), joinIQRoomController);
 router.get("/history", getUserIQRoomHistoryController);
 router.get("/:roomCode", getIQRoomController);
 router.post("/:roomCode/start", startIQRoomController);

@@ -40,7 +40,7 @@ router.post("/exchange-launch-token", exchangeLaunchTokenController);
 // mints a ticket for the logged-in browser; /verify is called
 // server-to-server by that app's backend and checks its own
 // X-Service-Api-Key instead of a testQ session — see ssoVerifyController.
-router.post("/sso/launch", authMiddleware, featureMiddleware("RESUME_BUILDER", false), ssoLaunchController);
+router.post("/sso/launch", authMiddleware, featureMiddleware("RESUME_BUILDER", true), ssoLaunchController);
 router.post("/sso/verify", ssoVerifyController);
 router.post("/sso/verify-credentials", ssoVerifyCredentialsController);
 

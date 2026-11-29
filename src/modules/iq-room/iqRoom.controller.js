@@ -8,6 +8,11 @@ import {
   getMyIQRoomResultService,
 } from "./iqRoom.service.js";
 import { getIO } from "../../sockets/index.js";
+import {
+  commitFeatureUsage,
+  releaseFeatureUsage,
+  reserveFeatureUse,
+} from "../subscription/services/subscription.service.js";
 
 export const createIQRoomController = async (req, res, next) => {
   try {
@@ -34,12 +39,15 @@ export const createIQRoomController = async (req, res, next) => {
       endTime,
     });
 
+    await commitFeatureUsage(req, room?._id, "IQRoom");
+
     res.status(201).json({
       success: true,
       message: "IQ Room created successfully",
       data: room,
     });
   } catch (error) {
+    await releaseFeatureUsage(req);
     next(error);
   }
 };
@@ -49,7 +57,12 @@ export const joinIQRoomController = async (req, res, next) => {
     const { roomCode } = req.body;
     const userId = req.user._id;
 
-    const room = await joinIQRoomService({ roomCode, userId });
+    // One IQ_ROOM use per room joined for the first time.
+    const room = await joinIQRoomService({
+      roomCode,
+      userId,
+      usageGate: () => reserveFeatureUse(userId, "IQ_ROOM"),
+    });
 
     res.status(200).json({
       success: true,

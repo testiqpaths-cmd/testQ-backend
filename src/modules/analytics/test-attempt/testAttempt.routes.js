@@ -21,6 +21,8 @@ router.get(
   "/:attemptId/detailed-analysis",
   authMiddleware,
   featureMiddleware("ANALYTICS"),
+  // Deep per-attempt analysis / report export is the plan's Advanced Analytics.
+  featureMiddleware("ADVANCED_ANALYTICS", false, { skipIfUnconfigured: true }),
   getDetailedAnalysisController
 );
 

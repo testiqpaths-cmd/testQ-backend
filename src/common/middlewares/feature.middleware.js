@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { ApiError } from "../exceptions/ApiError.js";
+import Feature from "../../modules/subscription/models/Feature.model.js";
 import { checkFeatureAccess } from "../../modules/subscription/services/subscription.service.js";
 
 /**
@@ -8,14 +9,21 @@ import { checkFeatureAccess } from "../../modules/subscription/services/subscrip
  * @param {boolean} incrementUsage - Whether to increment the usage count for this feature on this request
  * @param {{ enforceLimit?: boolean }} [opts] - enforceLimit=false only checks the plan includes the
  *   feature, without requiring remaining quota (for accessing already-created resources).
+ *   skipIfUnconfigured=true lets the request through while the Feature document doesn't exist
+ *   at all (a newly introduced gate whose seed migration hasn't run yet). A feature that exists
+ *   but is inactive or off on the plan is still denied.
  */
-export const featureMiddleware = (featureKey, incrementUsage = false, { enforceLimit = true } = {}) => {
+export const featureMiddleware = (featureKey, incrementUsage = false, { enforceLimit = true, skipIfUnconfigured = false } = {}) => {
   return async (req, res, next) => {
     try {
       const userId = req.user?._id;
 
       if (!userId) {
         throw new ApiError(401, "Unauthorized access. User not found.");
+      }
+
+      if (skipIfUnconfigured && !(await Feature.exists({ key: featureKey }))) {
+        return next();
       }
 
       const reservationId = incrementUsage ? crypto.randomUUID() : null;

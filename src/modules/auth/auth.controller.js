@@ -16,6 +16,10 @@ import {
 import  logger  from "../../config/logger.js";
 import env from "../../config/env.js";
 import {
+  commitFeatureUsage,
+  releaseFeatureUsage,
+} from "../subscription/services/subscription.service.js";
+import {
   accessCookieOptions,
   refreshCookieOptions,
 } from "../../config/cookie.js";
@@ -189,8 +193,11 @@ export const ssoLaunchController = async (req, res) => {
   try {
     const ticket = await createSsoTicketService(req.user._id);
     const redirectUrl = `${env.RESUME_BUILDER_FRONTEND_URL}/sso?ticket=${ticket}`;
+    // Each launch is one RESUME_BUILDER use (reserved by featureMiddleware).
+    await commitFeatureUsage(req, null, "ResumeBuilderLaunch");
     res.status(200).json({ success: true, ticket, redirectUrl });
   } catch (err) {
+    await releaseFeatureUsage(req);
     logger.error(`SSO launch error: ${err.message}`);
     res.status(500).json({ success: false, message: "Could not create SSO ticket" });
   }

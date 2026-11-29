@@ -58,7 +58,9 @@ export const companyWiseFeatureMiddleware = ({ mergeWithExisting = false } = {})
     if (!userId) throw new ApiError(401, "Unauthorized access. User not found.");
 
     try {
-      await checkFeatureAccess(userId, COMPANY_WISE_FEATURE_KEY);
+      // On/off only: COMPANY_WISE_TEST's usage limit meters company track
+      // drives, not the company filter on tests/questions.
+      await checkFeatureAccess(userId, COMPANY_WISE_FEATURE_KEY, 0, null, { skipLimitCheck: true });
     } catch (err) {
       if (err instanceof ApiError && err.statusCode === 402) {
         throw new ApiError(403, "Company-wise filtering is available only for Pro/Paid students.");
