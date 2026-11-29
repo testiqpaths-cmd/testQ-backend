@@ -12,7 +12,7 @@ import {generateAccessToken,generateRefreshToken,} from "../../modules/auth/util
 import { AuthError } from "../../common/exceptions/AuthError.js";
 import { passwordService } from "./services/password.service.js";
 import { dispatchNotificationToAdminsAndOrgs } from "../notification/notification.service.js";
-import { getPaidAccessStatus } from "../subscription/services/subscription.service.js";
+import { getPaidAccessStatus, checkFeatureAccess } from "../subscription/services/subscription.service.js";
 import sendEmail from "../../config/email.js";
 import { resetPasswordOtpTemplate } from "../../template/resetPasswordOtp.template.js";
 import logger from "../../config/logger.js";
@@ -292,6 +292,11 @@ export const verifySsoTicket = async (token) => {
  * repeated here), just a different kind of credential. Never returns a
  * testQ access/refresh token; the caller gets identity + subscription
  * status only, exactly like the ticket path.
+ *
+ * Unlike the ticket path (whose launch was already counted at /sso/launch),
+ * a direct login never goes through a launch, so it is refused paid access
+ * once the plan's RESUME_BUILDER limit is used up, until the limit resets.
+ * `accessDeniedReason: "limit_reached"` tells that apart from an unpaid plan.
  */
 export const verifyCredentials = async (email, password) => {
   const normalizedEmail = normalizeEmail(email);
@@ -302,7 +307,24 @@ export const verifyCredentials = async (email, password) => {
   const isMatch = await bcrypt.compare(String(password || ""), user.password);
   if (!isMatch) return { valid: false, reason: "invalid_credentials" };
 
-  const { hasActivePaidAccess, planName, subscriptionExpiresAt } = await getPaidAccessStatus(user._id);
+  const paidStatus = await getPaidAccessStatus(user._id);
+  const { planName, subscriptionExpiresAt } = paidStatus;
+  let { hasActivePaidAccess } = paidStatus;
+
+  let limitReached = false;
+  if (hasActivePaidAccess) {
+    try {
+      // Read-only check (consumes nothing); applies period resets.
+      await checkFeatureAccess(user._id, "RESUME_BUILDER", 0);
+    } catch (err) {
+      if (err?.code !== "FEATURE_LIMIT_REACHED") {
+        if (err?.statusCode !== 402) throw err;
+      } else {
+        limitReached = true;
+        hasActivePaidAccess = false;
+      }
+    }
+  }
 
   return {
     valid: true,
@@ -313,6 +335,7 @@ export const verifyCredentials = async (email, password) => {
     hasActivePaidAccess,
     planName,
     subscriptionExpiresAt,
+    ...(limitReached ? { accessDeniedReason: "limit_reached" } : {}),
   };
 };
 

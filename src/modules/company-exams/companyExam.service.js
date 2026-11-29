@@ -160,7 +160,13 @@ export const normalizeTrackRounds = (series) => {
  * Ensures only one active attempt exists, respects progressionMode,
  * initializes round attempts, and handles sequential locking.
  */
-export const startOrResumeTrackAttempt = async ({ studentId, trackId }) => {
+/**
+ * `usageGate` (optional): async () => { commit, release } — called only when
+ * a NEW attempt is about to be created, so resuming an in-progress drive is
+ * never charged. Callers pass () => reserveFeatureUse(studentId,
+ * "COMPANY_WISE_TEST"); omitted (tests, internal callers) means no metering.
+ */
+export const startOrResumeTrackAttempt = async ({ studentId, trackId, usageGate = null }) => {
   if (!studentId || !mongoose.Types.ObjectId.isValid(studentId)) {
     const err = new Error("Invalid student ID");
     err.statusCode = 400;
@@ -242,6 +248,22 @@ export const startOrResumeTrackAttempt = async ({ studentId, trackId }) => {
     evaluatedAt: null,
   }));
 
+  // Throws the plan's 402 denial before anything is created.
+  let usage = null;
+  try {
+    usage = usageGate ? await usageGate() : null;
+  } catch (gateErr) {
+    // A parallel request (double click) may have just opened the drive with
+    // the last slot: resume it instead of reporting the limit.
+    const opened = await CompanyTrackAttempt.findOne({
+      studentId: new mongoose.Types.ObjectId(studentId),
+      trackId: new mongoose.Types.ObjectId(trackId),
+      status: "IN_PROGRESS",
+    });
+    if (opened) return { trackAttempt: opened, track, isNew: false };
+    throw gateErr;
+  }
+
   try {
     trackAttempt = await CompanyTrackAttempt.create({
       studentId: new mongoose.Types.ObjectId(studentId),
@@ -257,8 +279,10 @@ export const startOrResumeTrackAttempt = async ({ studentId, trackId }) => {
       summaryRecommendations: [],
       startedAt: new Date(),
     });
+    await usage?.commit(trackAttempt._id, "CompanyTrackAttempt");
     return { trackAttempt, track, isNew: true };
   } catch (createErr) {
+    await usage?.release();
     if (createErr.code === 11000) {
       trackAttempt = await CompanyTrackAttempt.findOne({
         studentId: new mongoose.Types.ObjectId(studentId),
@@ -840,6 +864,7 @@ export const launchCompanyInterviewRound = async ({
   roundOrder,
   file = null,
   body = {},
+  usageGate = null,
 }) => {
   if (!studentId || !mongoose.Types.ObjectId.isValid(studentId)) {
     const err = new Error("Invalid student ID");
@@ -895,7 +920,7 @@ export const launchCompanyInterviewRound = async ({
   }
 
   // Start or resume candidate's active track attempt
-  const { trackAttempt } = await startOrResumeTrackAttempt({ studentId, trackId });
+  const { trackAttempt } = await startOrResumeTrackAttempt({ studentId, trackId, usageGate });
   if (!trackAttempt) {
     const err = new Error("Failed to initialize track attempt");
     err.statusCode = 500;

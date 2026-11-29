@@ -1,5 +1,19 @@
 import * as companyExamService from "./companyExam.service.js";
 import logger from "../../config/logger.js";
+import { ApiError } from "../../common/exceptions/ApiError.js";
+import { reserveFeatureUse } from "../subscription/services/subscription.service.js";
+
+const COMPANY_FEATURE_KEY = "COMPANY_WISE_TEST";
+
+// Each new company track drive (start, retake, or a round launch that has to
+// open a drive) uses one COMPANY_WISE_TEST slot from the student's plan, or
+// from their organization's per-student allowance.
+const companyUsageGate = (studentId) => () =>
+  reserveFeatureUse(studentId, COMPANY_FEATURE_KEY, { metadata: { source: "company-track" } });
+
+// Plan denials keep the standard { code, data } error body so the client can
+// show its upgrade / contact-your-organization prompt.
+const isPlanDenial = (err) => err instanceof ApiError && err.statusCode === 402;
 
 /**
  * GET /api/company-exams/companies
@@ -115,13 +129,18 @@ export const startCompanyTrackAttempt = async (req, res, next) => {
       return res.status(401).json({ success: false, message: "Unauthorized" });
     }
     const { trackId } = req.params;
-    const result = await companyExamService.startOrResumeTrackAttempt({ studentId, trackId });
+    const result = await companyExamService.startOrResumeTrackAttempt({
+      studentId,
+      trackId,
+      usageGate: companyUsageGate(studentId),
+    });
     return res.status(200).json({
       success: true,
       message: result.isNew ? "Started company placement track drive" : "Resumed company placement track drive",
       data: result,
     });
   } catch (err) {
+    if (isPlanDenial(err)) return next(err);
     logger.error(`startCompanyTrackAttempt error: ${err.message}`);
     const statusCode = err.statusCode || 500;
     return res.status(statusCode).json({
@@ -167,13 +186,23 @@ export const retakeCompanyTrackAttempt = async (req, res, next) => {
     }
     const { trackId } = req.params;
     const { roundOrder } = req.body || {};
-    const result = await companyExamService.retakeTrackAttempt({ studentId, trackId, roundOrder });
+    // A retake (new drive or a single round) is always a fresh use.
+    const usage = await companyUsageGate(studentId)();
+    let result;
+    try {
+      result = await companyExamService.retakeTrackAttempt({ studentId, trackId, roundOrder });
+    } catch (retakeErr) {
+      await usage.release();
+      throw retakeErr;
+    }
+    await usage.commit(result?.trackAttempt?._id || null, "CompanyTrackAttempt");
     return res.status(200).json({
       success: true,
       message: result.isNewDrive ? "New company placement drive initialized" : "Round retake initiated",
       data: result,
     });
   } catch (err) {
+    if (isPlanDenial(err)) return next(err);
     logger.error(`retakeCompanyTrackAttempt error: ${err.message}`);
     const statusCode = err.statusCode || 500;
     return res.status(statusCode).json({
@@ -204,6 +233,7 @@ export const launchCompanyInterviewRound = async (req, res, next) => {
       roundOrder,
       file: req.file || null,
       body: req.body || {},
+      usageGate: companyUsageGate(studentId),
     });
     return res.status(200).json({
       success: true,
@@ -211,6 +241,7 @@ export const launchCompanyInterviewRound = async (req, res, next) => {
       data: result,
     });
   } catch (err) {
+    if (isPlanDenial(err)) return next(err);
     logger.error(`launchCompanyInterviewRound error: ${err.message}`);
     const statusCode = err.statusCode || 500;
     return res.status(statusCode).json({

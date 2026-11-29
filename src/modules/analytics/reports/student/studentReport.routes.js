@@ -14,6 +14,8 @@ router.get(
   authMiddleware,
  roleMiddleware("STUDENT", "ORGANIZATION", "IQPATH_ADMIN"),
   featureMiddleware("ANALYTICS"),
+  // Deep per-attempt analysis / report export is the plan's Advanced Analytics.
+  featureMiddleware("ADVANCED_ANALYTICS", false, { skipIfUnconfigured: true }),
   generateStudentReport
 );
 

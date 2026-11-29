@@ -138,6 +138,24 @@ export const startTestAttemptController = async (req, res, next) => {
     const { testId } = req.params;
     const studentId = req.user?._id;
     const { iqRoomId } = req.body;
+
+    // A room's test is only for people who joined it (or its host) —
+    // otherwise knowing the room URL would skip the IQ_ROOM join limit.
+    if (iqRoomId && req.user?.role === "STUDENT") {
+      const isMember =
+        mongoose.Types.ObjectId.isValid(iqRoomId) &&
+        (await IQRoom.exists({
+          _id: iqRoomId,
+          $or: [{ creatorId: studentId }, { "participants.userId": studentId }],
+        }));
+      if (!isMember) {
+        return res.status(403).json({
+          success: false,
+          message: "Join this IQ Room with its room code before starting the test.",
+        });
+      }
+    }
+
     // Set below by the secureBrowserRequired guard, if it fires — read again
     // after TestAttempt.create() to bind the concrete attemptId back onto it.
     let secureExamSession = null;
@@ -197,13 +215,26 @@ export const startTestAttemptController = async (req, res, next) => {
       if (isCompanySeries(series)) {
         try {
           const { startOrResumeTrackAttempt } = await import("../company-exams/companyExam.service.js");
+          const { reserveFeatureUse } = await import("../subscription/services/subscription.service.js");
           const trackResult = await startOrResumeTrackAttempt({
             studentId,
             trackId: test.testSeriesId,
+            // Opening a new drive from a round's test uses a company slot,
+            // same as starting it from the Company Tracks page.
+            usageGate: () => reserveFeatureUse(studentId, "COMPANY_WISE_TEST"),
           });
           currentTrackAttempt = trackResult?.trackAttempt || null;
         } catch (e) {
-          // Graceful fallback if service or mock doesn't provide track attempt
+          // A plan denial must stop the attempt; anything else keeps the
+          // graceful fallback for services/mocks without a track attempt.
+          if (e?.statusCode === 402) {
+            return res.status(402).json({
+              success: false,
+              message: e.message,
+              ...(e.code ? { code: e.code } : {}),
+              ...(e.data ? { data: e.data } : {}),
+            });
+          }
         }
 
         let targetOrder = Number(test.companyStageOrder) || 1;

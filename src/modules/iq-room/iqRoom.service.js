@@ -55,7 +55,13 @@ export const createIQRoomService = async ({
   return room;
 };
 
-export const joinIQRoomService = async ({ roomCode, userId }) => {
+/**
+ * `usageGate` (optional): async () => { commit, release } — called only when
+ * the user is about to be added as a NEW participant. Re-entering a room and
+ * the creator opening their own room never need (or use) quota, so both keep
+ * working after the limit is used up.
+ */
+export const joinIQRoomService = async ({ roomCode, userId, usageGate = null }) => {
   const room = await IQRoom.findOne({ roomCode: roomCode.toUpperCase() });
 
   if (!room) {
@@ -66,20 +72,55 @@ export const joinIQRoomService = async ({ roomCode, userId }) => {
     throw new ApiError(400, "Room is no longer accepting participants");
   }
 
+  const hasJoined = (r) => r.participants.some((p) => p.userId.toString() === userId.toString());
+  if (hasJoined(room)) return room;
+
   if (room.participants.length >= room.maxParticipants) {
     throw new ApiError(400, "Room is full");
   }
 
-  const alreadyJoined = room.participants.some(
-    (p) => p.userId.toString() === userId.toString()
-  );
-
-  if (!alreadyJoined) {
-    room.participants.push({ userId });
-    await room.save();
+  const isCreator = room.creatorId?.toString() === userId.toString();
+  // Throws the plan's 402 denial before the user is added.
+  let usage = null;
+  try {
+    usage = usageGate && !isCreator ? await usageGate() : null;
+  } catch (gateErr) {
+    // A parallel request (double click) may have just joined with the last slot.
+    const latest = await IQRoom.findById(room._id);
+    if (latest && hasJoined(latest)) return latest;
+    throw gateErr;
   }
 
-  return room;
+  let updated;
+  try {
+    // Atomic: no duplicate participant and no overfilling under parallel joins.
+    updated = await IQRoom.findOneAndUpdate(
+      {
+        _id: room._id,
+        status: "WAITING",
+        "participants.userId": { $ne: userId },
+        $expr: { $lt: [{ $size: "$participants" }, "$maxParticipants"] },
+      },
+      { $push: { participants: { userId } } },
+      { returnDocument: "after" }
+    );
+  } catch (err) {
+    await usage?.release();
+    throw err;
+  }
+
+  if (updated) {
+    await usage?.commit(updated._id, "IQRoom");
+    return updated;
+  }
+
+  await usage?.release();
+  const latest = await IQRoom.findById(room._id);
+  if (latest && hasJoined(latest)) return latest;
+  if (latest && latest.status !== "WAITING") {
+    throw new ApiError(400, "Room is no longer accepting participants");
+  }
+  throw new ApiError(400, "Room is full");
 };
 
 export const getIQRoomService = async ({ roomCode }) => {

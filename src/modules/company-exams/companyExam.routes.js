@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authMiddleware } from "../../common/middlewares/auth.middleware.js";
 import { roleMiddleware } from "../../common/middlewares/role.middleware.js";
+import { featureMiddleware } from "../../common/middlewares/feature.middleware.js";
 import {
   getCompanies,
   getCompanyTracks,
@@ -15,9 +16,18 @@ import {
 
 const router = Router();
 
+// Browsing company tracks needs COMPANY_WISE_TEST enabled on the student's
+// plan (or their organization's per-student allowance). Remaining quota
+// isn't required to browse; new drives are metered in the controller.
+// Past results and attempt details stay readable. Admin/organization
+// accounts use these routes for management and aren't gated here.
+const companyFeatureAccess = featureMiddleware("COMPANY_WISE_TEST", false, { enforceLimit: false });
+const studentCompanyAccess = (req, res, next) =>
+  req.user?.role === "STUDENT" ? companyFeatureAccess(req, res, next) : next();
+
 // Student Company Exam portal endpoints
-router.get("/companies", authMiddleware, getCompanies);
-router.get("/company/:slug/tracks", authMiddleware, getCompanyTracks);
+router.get("/companies", authMiddleware, studentCompanyAccess, getCompanies);
+router.get("/company/:slug/tracks", authMiddleware, studentCompanyAccess, getCompanyTracks);
 router.get("/results", authMiddleware, getCompanyResults);
 
 // Admin & Organization Company Track Analytics

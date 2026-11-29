@@ -806,6 +806,26 @@ export const releaseFeatureUsage = async (
 };
 
 /**
+ * Reserves one use of a USAGE feature outside the request middleware, for
+ * flows that only know mid-way whether they'll create something billable
+ * (e.g. a company track start that may just resume an existing attempt).
+ * Throws the same 402 denial as featureMiddleware. The returned handle's
+ * commit/release are idempotent and no-ops for unlimited/bypassed users.
+ */
+export const reserveFeatureUse = async (userId, featureKey, { metadata } = {}) => {
+  const reservationId = crypto.randomUUID();
+  await checkFeatureAccess(userId, featureKey, 1, reservationId, { metadata });
+  const target = {
+    featureReservation: { reservationId, featureKey, userId, count: 1, released: false },
+  };
+  return {
+    reservationId,
+    commit: (resourceId = null, resourceType = null) => commitFeatureUsage(target, resourceId, resourceType),
+    release: () => releaseFeatureUsage(target),
+  };
+};
+
+/**
  * Extends the lease for long-running operations (e.g. active AI interviews).
  */
 export const extendFeatureLease = async (
