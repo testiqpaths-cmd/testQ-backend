@@ -71,40 +71,100 @@ export const getUserById = async (id) => {
 		.lean();
 };
 
-export const listUsers = async (query = {}) => {
+// Never sent to the admin/org user list.
+const LIST_HIDDEN_FIELDS = "-password -emailOtp -resetPasswordOtp -firebaseUid";
+const LIST_MAX_LIMIT = 100;
+
+const buildUserListFilter = async (query = {}) => {
 	const q = { isDeleted: false };
 	if (query.role && query.role !== "all") {
 		q.role = Array.isArray(query.role) ? { $in: query.role } : query.role;
 	}
 	if (query.status && query.status !== "all") q.status = query.status;
 	if (query.organizationId) q.organizationId = query.organizationId;
-	if (query.search) {
-		const search = new RegExp(query.search, "i");
+
+	const term = String(query.search ?? "").trim();
+	if (term) {
+		const search = new RegExp(escapeRegex(term), "i");
 		q.$or = [{ firstName: search }, { lastName: search }, { email: search }];
+		// Organization accounts are shown by their organization's name.
+		const orgIds = await Organization.find({ name: search }).select("_id").limit(200).lean();
+		if (orgIds.length) {
+			q.$or.push({ role: "ORGANIZATION", organizationId: { $in: orgIds.map((o) => o._id) } });
+		}
 	}
-	if (query.planId) {
+
+	const from = query.joinedFrom ? new Date(query.joinedFrom) : null;
+	const to = query.joinedTo ? new Date(query.joinedTo) : null;
+	if ((from && !isNaN(from)) || (to && !isNaN(to))) {
+		q.createdAt = {};
+		if (from && !isNaN(from)) q.createdAt.$gte = from;
+		if (to && !isNaN(to)) q.createdAt.$lt = to;
+	}
+
+	if (query.planId && query.planId !== "all") {
 		const subs = await UserSubscription.find({ planId: query.planId, status: "ACTIVE" }).select("userId").lean();
 		q._id = { $in: subs.map((sub) => sub.userId) };
 	}
+	return q;
+};
 
-	// Populate the organization's own name — for ORGANIZATION-role users, the
-	// User document's firstName is the contact person's name, not the
-	// organization's name, and the frontend list falls back to that name
-	// whenever organizationId isn't populated with a `name`.
-	const users = await UserModel.find(q).populate("organizationId", "name").lean();
+const attachPlanNames = async (users) => {
 	const activeSubs = await UserSubscription.find({ userId: { $in: users.map((u) => u._id) }, status: "ACTIVE" })
+		.select("userId planId")
 		.populate("planId", "name")
 		.lean();
-
 	const subMap = {};
 	activeSubs.forEach((sub) => {
 		subMap[sub.userId] = sub;
 	});
-
 	return users.map((u) => ({
 		...u,
 		activePlanName: subMap[u._id]?.planId?.name || "Free/Default",
 	}));
+};
+
+/**
+ * Admin/org user list, newest first.
+ * With `page` or `limit` in the query it returns one page plus totals:
+ *   { users, total, page, limit, totalPages, stats: { total, active, suspended } }
+ * Without them it returns the whole (filtered) array, as before.
+ */
+export const listUsers = async (query = {}) => {
+	const q = await buildUserListFilter(query);
+	// Populate the organization's own name — for ORGANIZATION-role users, the
+	// User document's firstName is the contact person's name, not the
+	// organization's name, and the frontend list falls back to that name
+	// whenever organizationId isn't populated with a `name`.
+	const find = () =>
+		UserModel.find(q)
+			.select(LIST_HIDDEN_FIELDS)
+			.sort({ createdAt: -1, _id: -1 })
+			.populate("organizationId", "name");
+
+	const paginated = query.page !== undefined || query.limit !== undefined;
+	if (!paginated) {
+		return attachPlanNames(await find().lean());
+	}
+
+	const limit = Math.min(Math.max(parseInt(query.limit, 10) || 10, 1), LIST_MAX_LIMIT);
+	const page = Math.max(parseInt(query.page, 10) || 1, 1);
+
+	const [users, total, active, suspended] = await Promise.all([
+		find().skip((page - 1) * limit).limit(limit).lean(),
+		UserModel.countDocuments(q),
+		UserModel.countDocuments({ $and: [q, { status: "ACTIVE" }] }),
+		UserModel.countDocuments({ $and: [q, { status: "SUSPENDED" }] }),
+	]);
+
+	return {
+		users: await attachPlanNames(users),
+		total,
+		page,
+		limit,
+		totalPages: Math.ceil(total / limit) || 1,
+		stats: { total, active, suspended },
+	};
 };
 
 export const updateUser = async (id, updates) => {
