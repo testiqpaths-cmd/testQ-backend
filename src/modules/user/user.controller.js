@@ -143,8 +143,10 @@ export const listUsersController = async (req, res) => {
 		query.role = "STUDENT";
 	}
 
-	const users = await listUsers(query);
-	res.json({ success: true, users });
+	const result = await listUsers(query);
+	// Paginated calls (page/limit in the query) get { users, total, page, ... }.
+	if (Array.isArray(result)) return res.json({ success: true, users: result });
+	res.json({ success: true, ...result });
 };
 
 export const getUserController = async (req, res) => {
