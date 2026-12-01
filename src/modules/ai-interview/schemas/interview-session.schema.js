@@ -393,6 +393,13 @@ const interviewSessionSchema = new Schema(
       type: String,
       default: null,
     },
+    // Set when this session is an attempt at an interview assigned by an
+    // admin/organization (see assigned-interview.schema.js).
+    assignedInterviewId: {
+      type: Types.ObjectId,
+      ref: "AssignedInterview",
+      default: null,
+    },
   },
   {
     timestamps: true,
@@ -412,6 +419,10 @@ interviewSessionSchema.index({ userId: 1, createdAt: -1 });
 interviewSessionSchema.index({ createdAt: -1 });
 interviewSessionSchema.index({ userId: 1, interviewState: 1 });
 interviewSessionSchema.index({ trackAttemptId: 1, companyRoundOrder: 1 });
+interviewSessionSchema.index(
+  { assignedInterviewId: 1, userId: 1, createdAt: -1 },
+  { partialFilterExpression: { assignedInterviewId: { $type: "objectId" } } }
+);
 
 export const InterviewSession =
   mongoose.models.InterviewSession ||
