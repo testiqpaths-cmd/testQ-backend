@@ -9,7 +9,7 @@
  *    the feature was BOOLEAN starts being enforced — these are listed under
  *    WARNING, as are plans where Company Tracks will be locked.
  *      RESUME_BUILDER     1 use = 1 launch of the resume builder
- *      IQ_ROOM            1 use = creating a room or joining someone's room
+ *      IQ_ROOM            1 use = creating a room (joining is free)
  *      COMPANY_WISE_TEST  1 use = starting / retaking a company track drive
  *  - COMPANY_WISE_TEST now also gates browsing Company Tracks. Plans with no
  *    row for it (typically organization plans) get an enabled, unlimited
@@ -41,7 +41,7 @@ const USAGE_FEATURES = {
   },
   IQ_ROOM: {
     displayName: "IQ Room",
-    description: "IQ Rooms created or joined",
+    description: "IQ Rooms created",
     category: "Exam",
   },
   COMPANY_WISE_TEST: {
