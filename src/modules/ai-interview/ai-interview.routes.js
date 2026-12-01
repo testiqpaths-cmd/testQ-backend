@@ -8,6 +8,7 @@ import { resumeInterviewSchema } from "./dto/resume-interview.dto.js";
 import { submitAnswerSchema } from "./dto/submit-answer.dto.js";
 import { integritySignalsSchema } from "./dto/integrity-signal.dto.js";
 import { aiInterviewController } from "./controllers/ai-interview.controller.js";
+import { assignedInterviewService } from "./services/assigned-interview.service.js";
 import { resumeUpload } from "./middlewares/resume-upload.middleware.js";
 import { audioUpload } from "./middlewares/audio-upload.middleware.js";
 
@@ -24,7 +25,26 @@ router.use(authMiddleware);
 // Plan must include AI interviews, but don't require remaining quota here:
 // that would block loading/starting/answering/viewing a session that used
 // the user's last slot. Quota is enforced on the create routes below.
-router.use(featureMiddleware("AI_INTERVIEW", false, { enforceLimit: false }));
+const aiInterviewGate = featureMiddleware("AI_INTERVIEW", false, { enforceLimit: false });
+// An interview assigned by an admin/organization doesn't need the student's
+// own plan to include AI interviews: its session routes (/:id/... and
+// /sessions/:id/...) pass when the plan check fails and the session is the
+// user's own assigned attempt.
+const SESSION_PATH = /^\/(?:sessions\/)?([^/]+)(?:\/|$)/;
+router.use((req, res, next) => {
+  aiInterviewGate(req, res, async (err) => {
+    if (!err) return next();
+    try {
+      const sessionId = err.statusCode === 402 ? SESSION_PATH.exec(req.path)?.[1] : null;
+      if (sessionId && (await assignedInterviewService.isOwnAssignedSession(sessionId, req.user?._id))) {
+        return next();
+      }
+    } catch {
+      // fall through to the original denial
+    }
+    next(err);
+  });
+});
 
 // Org/Admin monitoring — must precede the "/:id" catch-all
 const orgOnly = roleMiddleware("ORGANIZATION", "IQPATH_ADMIN");
