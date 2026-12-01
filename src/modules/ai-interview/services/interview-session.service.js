@@ -258,6 +258,7 @@ export class InterviewSessionService {
       companyRoundOrder: payload.companyRoundOrder != null ? Number(payload.companyRoundOrder) : null,
       companyRoundKey: payload.companyRoundKey || null,
       customRubric: payload.customRubric || null,
+      assignedInterviewId: payload.assignedInterviewId || null,
     });
 
     await session.save();

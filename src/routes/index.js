@@ -28,6 +28,7 @@ import examBrowserRoutes from "../modules/exam-browser/examBrowser.routes.js";
 import companyRoutes from "../modules/company/company.routes.js";
 import companyExamRoutes from "../modules/company-exams/companyExam.routes.js";
 import aiInterviewRoutes from "../modules/ai-interview/ai-interview.routes.js";
+import assignedInterviewRoutes from "../modules/ai-interview/assigned-interview.routes.js";
 const router = express.Router();
 
 // Health check
@@ -92,6 +93,8 @@ router.use("/news-updates", newsUpdatesRoutes);
 router.use("/exam-browser", examBrowserRoutes);
 router.use("/companies", companyRoutes);
 router.use("/company-exams", companyExamRoutes);
+// Must precede /ai-interview: assigned interviews skip the AI_INTERVIEW gate.
+router.use("/ai-interview/assigned", assignedInterviewRoutes);
 router.use("/ai-interview", aiInterviewRoutes);
 
 export default router;
