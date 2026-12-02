@@ -58,7 +58,8 @@ const testSchema = new Schema({
   // frontend create-test form always sends an explicit value, so this is
   // only a fallback for requests that omit the field, but it should still
   // fail closed (secure) rather than open.
-  secureBrowserRequired: { type: Boolean, default: true },
+  // Off unless the creator turns it on.
+  secureBrowserRequired: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
   isDeleted: {
   type: Number,

@@ -140,7 +140,7 @@ export const startTestAttemptController = async (req, res, next) => {
     const { iqRoomId } = req.body;
 
     // A room's test is only for people who joined it (or its host) —
-    // otherwise knowing the room URL would skip the IQ_ROOM join limit.
+    // otherwise knowing the room URL would skip joining (room full, closed).
     if (iqRoomId && req.user?.role === "STUDENT") {
       const isMember =
         mongoose.Types.ObjectId.isValid(iqRoomId) &&

@@ -82,6 +82,8 @@ export async function createTest(data, user) {
     ...normalizeTestPayload(data),
     reservationId: data.reservationId || null,
     maxAttempts: Number(data.maxAttempts) || 1,
+    // Secure Exam Browser only when the creator explicitly asks for it.
+    secureBrowserRequired: data.secureBrowserRequired === true,
     testCode:
       data.visibility === "LINK_ONLY"
         ? crypto.randomBytes(4).toString("hex")
@@ -136,6 +138,14 @@ export async function updateTest(test, payload, user) {
     resolveFinalCompanyIds(payload, test),
     payload.questionSource ?? test.questionSource
   );
+
+  // A series test's visibility is set on its series; ignore any change here.
+  if (test.testSeriesId) {
+    delete payload.visibility;
+    delete payload.allowedOrganizations;
+    delete payload.allowedStudents;
+    delete payload.testCode;
+  }
 
   if (payload.visibility !== undefined || payload.allowedStudents !== undefined) {
     const nextVisibility = payload.visibility ?? test.visibility;

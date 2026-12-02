@@ -11,7 +11,6 @@ import { getIO } from "../../sockets/index.js";
 import {
   commitFeatureUsage,
   releaseFeatureUsage,
-  reserveFeatureUse,
 } from "../subscription/services/subscription.service.js";
 
 export const createIQRoomController = async (req, res, next) => {
@@ -57,12 +56,8 @@ export const joinIQRoomController = async (req, res, next) => {
     const { roomCode } = req.body;
     const userId = req.user._id;
 
-    // One IQ_ROOM use per room joined for the first time.
-    const room = await joinIQRoomService({
-      roomCode,
-      userId,
-      usageGate: () => reserveFeatureUse(userId, "IQ_ROOM"),
-    });
+    // Joining is free: only creating a room uses an IQ_ROOM slot.
+    const room = await joinIQRoomService({ roomCode, userId });
 
     res.status(200).json({
       success: true,

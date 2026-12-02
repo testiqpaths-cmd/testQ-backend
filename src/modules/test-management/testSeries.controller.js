@@ -429,7 +429,7 @@ export const updateSeries = async (req, res) => {
       }
     }
 
-    const series = await service.updateSeries(id, payload);
+    const series = await service.updateSeries(id, payload, req.user);
 
     // If client requested schedule update, compute start/end for tests
     if (Array.isArray(payload.tests) && payload.scheduleStart) {
@@ -474,11 +474,16 @@ export const updateSeries = async (req, res) => {
 };
 
 export const deleteSeries = async (req, res) => {
-  await service.deleteSeries(req.params.id);
-  broadcastAssignedTestsChanged(req.user).catch((err) =>
-    logger.error(`broadcastAssignedTestsChanged failed: ${err.message}`)
-  );
-  res.json({ success: true });
+  try {
+    const { deletedTests } = await service.deleteSeries(req.params.id);
+    broadcastAssignedTestsChanged(req.user).catch((err) =>
+      logger.error(`broadcastAssignedTestsChanged failed: ${err.message}`)
+    );
+    res.json({ success: true, data: { deletedTests } });
+  } catch (err) {
+    logger.error(`deleteSeries error: ${err.message}`);
+    res.status(500).json({ success: false, message: err.message || "Internal Server Error" });
+  }
 };
 
 export const getSeries = async (req, res) => {
