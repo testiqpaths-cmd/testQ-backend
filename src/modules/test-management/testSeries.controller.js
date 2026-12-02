@@ -429,7 +429,7 @@ export const updateSeries = async (req, res) => {
       }
     }
 
-    const series = await service.updateSeries(id, payload);
+    const series = await service.updateSeries(id, payload, req.user);
 
     // If client requested schedule update, compute start/end for tests
     if (Array.isArray(payload.tests) && payload.scheduleStart) {

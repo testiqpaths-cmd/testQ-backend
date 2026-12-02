@@ -55,6 +55,48 @@ const normalizeSeriesTestPayload = (data) => {
 };
 
 
+// Tests inside a series always use the series' audience: the creator picks
+// visibility once on the series, and every test in it follows. Kept on each
+// test (not looked up from the series) because every access check, assigned
+// test list and notification reads the test's own fields.
+const SERIES_AUDIENCE_FIELDS = ["visibility", "allowedOrganizations", "allowedStudents"];
+
+const seriesAudience = (series) => ({
+  visibility: series.visibility || "LINK_ONLY",
+  allowedOrganizations: Array.isArray(series.allowedOrganizations) ? series.allowedOrganizations : [],
+  allowedStudents:
+    series.visibility === "SELECT_STUDENT" && Array.isArray(series.allowedStudents)
+      ? series.allowedStudents
+      : [],
+});
+
+// Copies the series' audience onto every test that belongs to it. A test
+// switched to LINK_ONLY gets its own code if it doesn't have one yet.
+export const applySeriesAudienceToTests = async (series) => {
+  const Test = (await import("../../models/test.model.js")).default;
+  const audience = seriesAudience(series);
+  const tests = await Test.find({ testSeriesId: series._id }).select("_id testCode").lean();
+  if (!tests.length) return 0;
+
+  await Test.bulkWrite(
+    tests.map((t) => ({
+      updateOne: {
+        filter: { _id: t._id },
+        update: {
+          $set: {
+            ...audience,
+            ...(audience.visibility === "LINK_ONLY" && !t.testCode
+              ? { testCode: crypto.randomBytes(4).toString("hex") }
+              : {}),
+          },
+        },
+      },
+    }))
+  );
+  return tests.length;
+};
+
+
 export const createSeries = async (data, user) => {
   logger.debug(`Creating series for user: ${JSON.stringify(user)}`);
 
@@ -140,9 +182,20 @@ export const createSeries = async (data, user) => {
   return series;
 };
 
-export const updateSeries = async (id, data) => {
+export const updateSeries = async (id, data, user = null) => {
   const series = await TestSeries.findById(id);
   if (!series) return null;
+
+  const audienceChanged = SERIES_AUDIENCE_FIELDS.some((key) =>
+    Object.prototype.hasOwnProperty.call(data, key)
+  );
+  if (audienceChanged && user) {
+    data.allowedStudents = await resolveAllowedStudents(
+      data.visibility ?? series.visibility,
+      data.allowedStudents ?? series.allowedStudents,
+      user
+    );
+  }
 
   if (data.launchDate !== undefined) {
     if (data.launchDate) {
@@ -162,6 +215,8 @@ export const updateSeries = async (id, data) => {
   Object.assign(series, data);
   await ensureCreatorOrgIncluded(series);
   await series.save();
+
+  if (audienceChanged) await applySeriesAudienceToTests(series);
 
   return series;
 };
@@ -496,13 +551,22 @@ export const createSeriesTest = async (seriesId, data, user) => {
   const mongoose = (await import('mongoose')).default;
   const Test = (await import('../../models/test.model.js')).default;
 
+  const series = await TestSeries.findById(seriesId)
+    .select("visibility allowedOrganizations allowedStudents")
+    .lean();
+  if (!series) throw new Error("Test series not found");
+
+  // Visibility comes from the series, whatever the request sends.
+  const audience = seriesAudience(series);
   const payload = {
     ...normalizeSeriesTestPayload(data),
+    ...audience,
     testSeriesId: seriesId,
     isSeriesTest: true,
     maxAttempts: Number(data.maxAttempts) || 1,
-    testCode: data.visibility === 'LINK_ONLY' ? crypto.randomBytes(4).toString('hex') : null,
-    allowedStudents: await resolveAllowedStudents(data.visibility, data.allowedStudents, user),
+    // Secure Exam Browser only when the creator explicitly asks for it.
+    secureBrowserRequired: data.secureBrowserRequired === true,
+    testCode: audience.visibility === 'LINK_ONLY' ? crypto.randomBytes(4).toString('hex') : null,
     createdBy: { userId: user._id || user.id, role: user.role },
   };
   await ensureCreatorOrgIncluded(payload);
