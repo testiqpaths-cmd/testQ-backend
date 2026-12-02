@@ -1,6 +1,7 @@
 import TestAttempt from "../../../../models/testAttempt.model.js";
 import TestAssignment from "../../../../models/testAssignment.model.js";
 import mongoose from "mongoose";
+import { getAttemptIdsWithTestOver } from "../../../test-attempts/services/getAttemptResult.service.js";
 
 export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, category = "GENERAL" } = {}) => {
   try {
@@ -33,7 +34,7 @@ export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, 
       )
       .populate({
         path: 'testId',
-        select: 'title duration totalQuestions testSeriesId totalMarks createdBy isIQRoomTest companyId companyStage',
+        select: 'title duration totalQuestions testSeriesId totalMarks createdBy isIQRoomTest companyId companyStage scheduleType endTime status',
         populate: [
           { path: 'testSeriesId', select: 'title category companyId' },
           { path: 'companyId', select: 'name slug logoUrl' },
@@ -79,6 +80,10 @@ export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, 
       return Boolean(assignment?.acceptedAt) && assignment.status !== "DECLINED";
     });
 
+    // The report can be downloaded only once the test is over for everyone
+    // (same rule the result page uses to reveal answers).
+    const overAttemptIds = await getAttemptIdsWithTestOver(acceptedAttempts);
+
     // Map to frontend-friendly shape
     return acceptedAttempts.map((a) => {
       const test = a.testId || {};
@@ -115,7 +120,8 @@ export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, 
         totalMarks: resolvedTotalMarks,
         percentage: resolvedPercentage,
         status: a.status === "MISSED" ? "missed" : (a.resultStatus || '').toLowerCase(),
-        allowDownload: a.status === "MISSED" ? false : true,
+        isTestOver: overAttemptIds.has(String(a._id)),
+        allowDownload: a.status !== "MISSED",
         createdBy: (test.createdBy && test.createdBy.role) || '',
         isIQRoomTest: Boolean(test.isIQRoomTest),
         submittedAt: a.submittedAt,

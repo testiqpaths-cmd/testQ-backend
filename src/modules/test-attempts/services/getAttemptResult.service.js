@@ -26,6 +26,39 @@ const isTestOverForEveryone = async (test, attemptId) => {
   return !someoneStillAttempting;
 };
 
+// List version of isTestOverForEveryone, for many submitted attempts at once
+// (results list, report download). Attempts need testId populated with
+// scheduleType, endTime and status. Returns the attempt ids (strings) whose
+// test is over, using one query for every non-FIXED test together.
+export const getAttemptIdsWithTestOver = async (attempts) => {
+  const over = new Set();
+  const openTestIds = [];
+  for (const a of attempts) {
+    const test = a.testId;
+    if (!test || typeof test !== "object") {
+      over.add(String(a._id));
+    } else if (test.scheduleType === "FIXED") {
+      if (test.status === "COMPLETED" || (test.endTime && new Date() >= new Date(test.endTime))) {
+        over.add(String(a._id));
+      }
+    } else {
+      openTestIds.push(test._id);
+    }
+  }
+  if (openTestIds.length) {
+    const stillAttempting = new Set(
+      (await TestAttempt.distinct("testId", { testId: { $in: openTestIds }, status: "IN_PROGRESS" })).map(String)
+    );
+    for (const a of attempts) {
+      const test = a.testId;
+      if (test && typeof test === "object" && test.scheduleType !== "FIXED" && !stillAttempting.has(String(test._id))) {
+        over.add(String(a._id));
+      }
+    }
+  }
+  return over;
+};
+
 export const getAttemptResult = async (attemptId) => {
   // Populate questionId but DO NOT expose correctAnswer from DB
   // We'll use snapshots for correctAnswer (point-in-time capture)
