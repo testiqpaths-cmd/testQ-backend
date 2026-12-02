@@ -52,7 +52,7 @@ export const getResultsForUser = async (user, { resultId } = {}) => {
   return TestAttempt.find(query)
    .populate({
       path: "testId",
-      select: "name title duration totalQuestions testSeriesId totalMarks createdBy",
+      select: "name title duration totalQuestions testSeriesId totalMarks createdBy scheduleType endTime status",
       populate: {
         path: "testSeriesId",
         select: "title description",
