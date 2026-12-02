@@ -275,8 +275,21 @@ export const launchSeries = async (seriesId, { launchDate = null, launchNow = fa
   return series;
 };
 
-export const deleteSeries = (id) =>
-  TestSeries.findByIdAndDelete(id);
+// Deleting a series also deletes the tests created inside it (soft delete,
+// same as deleting a single test), so they leave students' Assigned Tests.
+// Tests that only were linked to the series (no testSeriesId) are left alone.
+// Attempts and results are kept.
+export const deleteSeries = async (id) => {
+  const series = await TestSeries.findByIdAndDelete(id);
+  if (!series) return { series: null, deletedTests: 0 };
+
+  const Test = (await import("../../models/test.model.js")).default;
+  const { modifiedCount } = await Test.updateMany(
+    { testSeriesId: series._id, isDeleted: { $ne: 1 } },
+    { $set: { isDeleted: 1 } }
+  );
+  return { series, deletedTests: modifiedCount };
+};
 
 export const getSeriesById = (id) =>
   TestSeries.findById(id).populate({
