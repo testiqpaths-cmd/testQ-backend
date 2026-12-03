@@ -1083,7 +1083,15 @@ export const buildEngagementMetrics = (attempts, testSubjectMap = null) => {
   };
 };
 
-const buildAdminOrgDashboardData = async ({ orgId = null, adminUserId = null, isAdmin = false } = {}) => {
+// Ids from a signed-in request arrive as strings (JWT payload). Aggregations
+// don't cast strings to ObjectIds the way find() does, so a string id here
+// silently matched nothing and organization test counts showed 0.
+const toObjectIdOrNull = (id) =>
+  id && mongoose.Types.ObjectId.isValid(String(id)) ? new mongoose.Types.ObjectId(String(id)) : null;
+
+const buildAdminOrgDashboardData = async ({ orgId: rawOrgId = null, adminUserId: rawAdminUserId = null, isAdmin = false } = {}) => {
+  const orgId = toObjectIdOrNull(rawOrgId);
+  const adminUserId = toObjectIdOrNull(rawAdminUserId);
   const _adminStartTime = performance.now();
   const { start, end } = getTodayRange();
   const studentFilter = {
