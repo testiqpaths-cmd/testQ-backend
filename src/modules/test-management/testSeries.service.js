@@ -295,6 +295,7 @@ export const getSeriesById = (id) =>
   TestSeries.findById(id).populate({
     path: "tests",
     select: "title totalQuestions duration visibility createdAt startTime endTime isPublished scheduleType status",
+      match: { isDeleted: { $ne: 1 } },
   });
 
 // Per-series stats for the creator (org/admin): who's registered (accepted
@@ -448,6 +449,7 @@ export const getSeriesList = async ({ userId, search = "" } = {}) => {
     .populate({
       path: "tests",
       select: "title totalQuestions duration visibility createdAt startTime endTime isPublished scheduleType status",
+      match: { isDeleted: { $ne: 1 } },
     })
     .sort({ createdAt: -1 });
 };
@@ -667,6 +669,7 @@ export const getAssignedSeries = async ({ studentId = null, userRole = null, sea
     .populate({
       path: "tests",
       select: "title totalQuestions duration visibility createdAt startTime endTime isPublished scheduleType status companyStageOrder maxAttempts totalMarks",
+      match: { isDeleted: { $ne: 1 } },
     })
     .sort({ createdAt: -1 })
     .lean();

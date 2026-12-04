@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import TestAttempt from "../../models/testAttempt.model.js";
 import TestSeries from "../../models/testSeries.model.js";
+import Test from "../../models/test.model.js";
 import UserModel from "../../models/user.model.js";
 import { ApiError } from "../../common/exceptions/ApiError.js";
 
@@ -180,6 +181,12 @@ export const getTestLeaderboard = async (testId, query, requester) => {
     throw new ApiError(400, "Invalid testId");
   }
 
+  // A deleted test has no leaderboard.
+  const testExists = await Test.exists({ _id: testId, isDeleted: { $ne: 1 } });
+  if (!testExists) {
+    throw new ApiError(404, "Test not found");
+  }
+
   const { page, limit, skip } = normalizePageAndLimit(query);
   let matchStage = {
     testId: new mongoose.Types.ObjectId(testId),
@@ -301,7 +308,10 @@ export const getSeriesLeaderboard = async (seriesId, query, requester) => {
     };
   }
 
-  const testIds = series.tests;
+  // Only tests that still exist count towards the series leaderboard.
+  const testIds = series.tests.length
+    ? await Test.find({ _id: { $in: series.tests }, isDeleted: { $ne: 1 } }).distinct("_id")
+    : [];
 
   let matchStage = {
     testId: {

@@ -34,7 +34,7 @@ export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, 
       )
       .populate({
         path: 'testId',
-        select: 'title duration totalQuestions testSeriesId totalMarks createdBy isIQRoomTest companyId companyStage scheduleType endTime status',
+        select: 'title duration totalQuestions testSeriesId totalMarks createdBy isIQRoomTest companyId companyStage scheduleType endTime status isDeleted',
         populate: [
           { path: 'testSeriesId', select: 'title category companyId' },
           { path: 'companyId', select: 'name slug logoUrl' },
@@ -69,6 +69,9 @@ export const findAttemptsByStudent = async (studentId, { includeIQRoom = false, 
     );
 
     const acceptedAttempts = attempts.filter((a) => {
+      // A deleted test's results leave the student's results list too. The
+      // attempt itself is kept in the database.
+      if (a.testId && typeof a.testId === "object" && a.testId.isDeleted === 1) return false;
       // IQ Room tests are joined directly via room code, not through the
       // normal assign/accept flow — they never get a TestAssignment record,
       // so gating on one here would silently drop every IQ Room attempt.
